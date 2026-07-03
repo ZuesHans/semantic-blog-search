@@ -63,17 +63,19 @@ Authorization: Bearer <SEARCH_API_TOKEN>
 ```json
 {
   "query": "线段树",
+  "count": 1,
   "results": [
     {
       "title": "文章标题",
       "url": "/posts/xxx",
       "score": 0.8231,
-      "snippet": "相关片段...",
-      "source_file": "/opt/keronshans_blogsorce/content/posts/example.md"
+      "snippet": "相关片段..."
     }
   ]
 }
 ```
+
+`snippet` 是搜索结果页展示用的预览文本，会尽量截取 query 命中附近的正文；跳转仍然使用 `url`。
 
 ## 网站端接入方式
 
@@ -93,7 +95,7 @@ integrations/cloudflare-pages/app-api-blog-search-route.ts
 
 ```txt
 SEARCH_API_URL=https://api.keronshans.top/search
-SEARCH_API_TOKEN=<服务器 config.yaml 里的 server.api_token>
+SEARCH_API_TOKEN=<服务器 SEMANTIC_BLOG_SEARCH_API_TOKEN 或 config.yaml 里的 server.api_token>
 ```
 
 前端页面只请求：
@@ -114,7 +116,7 @@ SEARCH_API_TOKEN=<服务器 config.yaml 里的 server.api_token>
   - title
   - score
   - snippet
-  - source_file 或文章链接
+  - 文章链接
 - 点击结果跳转到 `result.url`。
 - 加一个 loading 状态和空结果提示。
 
@@ -194,9 +196,9 @@ curl -H "Authorization: Bearer <SEARCH_API_TOKEN>" "https://api.keronshans.top/s
 ## 重要安全事项
 
 - 不要提交服务器上的 `config.yaml`。
-- 不要把 `server.api_token` 写进前端代码。
+- 不要把 `SEARCH_API_TOKEN` 或 `server.api_token` 写进前端代码。
 - 不要把 `data/`、Qdrant 本地数据库、模型缓存提交到 GitHub。
-- 如果 token 泄露，立刻改服务器 `/opt/semantic-blog-search/config.yaml` 里的 `server.api_token`，然后重启服务。
+- 如果 token 泄露，立刻改服务器环境变量 `SEMANTIC_BLOG_SEARCH_API_TOKEN` 或 `/opt/semantic-blog-search/config.yaml` 里的 `server.api_token`，然后重启服务。
 
 ## 目前已知限制
 

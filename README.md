@@ -181,6 +181,12 @@ server:
   api_token: "replace-with-a-long-random-token"
 ```
 
+线上也可以优先使用环境变量覆盖配置文件里的 token：
+
+```bash
+export SEMANTIC_BLOG_SEARCH_API_TOKEN="replace-with-a-long-random-token"
+```
+
 默认地址：
 
 ```txt
@@ -197,6 +203,23 @@ curl "http://127.0.0.1:8000/health"
 
 ```bash
 curl -H "Authorization: Bearer replace-with-a-long-random-token" "http://127.0.0.1:8000/search?q=线段树懒标记为什么要 pushdown&top_k=5"
+```
+
+响应里的 `snippet` 是给搜索结果页展示的预览文本，会尽量截取 query 命中附近的正文；它不负责定位到文章里的具体段落。
+
+```json
+{
+  "query": "pushdown",
+  "count": 1,
+  "results": [
+    {
+      "title": "线段树懒标记入门",
+      "url": "/posts/segment-tree-lazy-tag",
+      "score": 0.91,
+      "snippet": "区间修改时不能立刻更新所有子节点，所以用 lazy tag 记录延迟操作，查询前需要 pushdown..."
+    }
+  ]
+}
 ```
 
 这个服务启动时会加载一次 embedding 模型，并让模型常驻内存。之后每次搜索请求都会复用同一个模型实例，因此比反复执行命令行搜索更适合网站后台调用。
@@ -278,13 +301,12 @@ curl -H "Authorization: Bearer <token>" "https://api.keronshans.top/search?q=线
 - `index.manifest_path`：增量索引状态文件路径。
 - `server.host`：API 服务监听地址。本地使用 `127.0.0.1`，云平台可能需要 `0.0.0.0`。
 - `server.port`：API 服务端口。
-- `server.api_token`：保护 `/search` 接口的 Bearer Token，不要提交到 GitHub。
+- `server.api_token`：保护 `/search` 接口的 Bearer Token，不要提交到 GitHub；线上可用 `SEMANTIC_BLOG_SEARCH_API_TOKEN` 环境变量覆盖。
 
 ## 后续 TODO
 
 - 支持更好的 Markdown 清洗，例如去掉代码块或图片语法。
 - 支持按 tags、日期范围过滤搜索结果。
-- 支持更友好的 snippet 生成策略。
 - 增加更多解析和搜索测试。
 
 ## 当前限制

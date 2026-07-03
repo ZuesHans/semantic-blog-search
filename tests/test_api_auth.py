@@ -1,13 +1,20 @@
 import sys
 from pathlib import Path
 
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = PROJECT_ROOT / "src"
 sys.path.insert(0, str(SRC_DIR))
 
-from semantic_blog_search.api import create_app
+from semantic_blog_search.api import _require_bearer_token, create_app
+
+
+@pytest.fixture(autouse=True)
+def clear_api_token_env(monkeypatch):
+    monkeypatch.delenv("SEMANTIC_BLOG_SEARCH_API_TOKEN", raising=False)
 
 
 class FakeSearchService:
@@ -56,7 +63,61 @@ def test_search_accepts_bearer_token():
     )
 
     assert response.status_code == 200
+    assert response.json()["count"] == 1
     assert response.json()["results"][0]["snippet"] == "hello"
+    assert "source_file" not in response.json()["results"][0]
+
+
+def test_search_rejects_wrong_token():
+    client = TestClient(create_app(_config(), search_service=FakeSearchService()))
+
+    response = client.get(
+        "/search",
+        params={"q": "hello"},
+        headers={"Authorization": "Bearer wrong-token"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_search_rejects_non_ascii_wrong_token():
+    try:
+        _require_bearer_token("Bearer 错误-token", "test-token")
+    except HTTPException as error:
+        assert error.status_code == 401
+    else:
+        raise AssertionError("non-ASCII wrong token should be rejected")
+
+
+def test_search_rejects_malformed_authorization_header():
+    client = TestClient(create_app(_config(), search_service=FakeSearchService()))
+
+    response = client.get(
+        "/search",
+        params={"q": "hello"},
+        headers={"Authorization": "Token test-token"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_env_token_overrides_config_token(monkeypatch):
+    monkeypatch.setenv("SEMANTIC_BLOG_SEARCH_API_TOKEN", "env-token")
+    client = TestClient(create_app(_config(), search_service=FakeSearchService()))
+
+    rejected = client.get(
+        "/search",
+        params={"q": "hello"},
+        headers={"Authorization": "Bearer test-token"},
+    )
+    accepted = client.get(
+        "/search",
+        params={"q": "hello"},
+        headers={"Authorization": "Bearer env-token"},
+    )
+
+    assert rejected.status_code == 401
+    assert accepted.status_code == 200
 
 
 def test_app_requires_non_default_token():

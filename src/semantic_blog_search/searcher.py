@@ -31,7 +31,11 @@ class SearchService:
 
         query_vector = self.embedder.encode([query])[0]
         if not hybrid_enabled:
-            return self.store.search(query_vector=query_vector, top_k=final_top_k)
+            candidates = self.store.search_candidates(
+                query_vector=query_vector,
+                limit=final_top_k,
+            )
+            return [_result_from_candidate(query, candidate) for candidate in candidates]
 
         candidate_limit = _candidate_limit(search_config, final_top_k)
         candidates = self.store.search_candidates(
@@ -67,17 +71,21 @@ def _rerank_hybrid(query: str, candidates: list[dict], search_config: dict) -> l
         semantic_score = float(candidate.get("score", 0.0))
         keyword_score = _keyword_score(query, candidate)
         final_score = semantic_score + keyword_weight * keyword_score
-        result = {
-            "title": candidate.get("title", ""),
-            "url": candidate.get("url", ""),
-            "score": final_score,
-            "snippet": candidate.get("snippet", ""),
-            "source_file": candidate.get("source_file", ""),
-        }
+        result = _result_from_candidate(query, candidate, score=final_score)
         reranked.append((final_score, semantic_score, -rank, result))
 
     reranked.sort(reverse=True, key=lambda item: (item[0], item[1], item[2]))
     return [item[3] for item in reranked]
+
+
+def _result_from_candidate(query: str, candidate: dict, score: float | None = None) -> dict:
+    return {
+        "title": candidate.get("title", ""),
+        "url": candidate.get("url", ""),
+        "score": float(candidate.get("score", 0.0) if score is None else score),
+        "snippet": _make_query_snippet(query, candidate),
+        "source_file": candidate.get("source_file", ""),
+    }
 
 
 def _keyword_score(query: str, candidate: dict) -> float:
@@ -149,3 +157,87 @@ def _gram_coverage(query_grams: set[str], text: str) -> float:
     if not text_grams:
         return 0.0
     return len(query_grams & text_grams) / len(query_grams)
+
+
+def _make_query_snippet(query: str, candidate: dict, max_length: int = 180) -> str:
+    text = _display_text(candidate)
+    if not text:
+        return ""
+
+    match_index = _best_snippet_match_index(query, text)
+    return _slice_snippet(text, match_index, max_length=max_length)
+
+
+def _display_text(candidate: dict) -> str:
+    text = str(candidate.get("text") or candidate.get("snippet") or "")
+    text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+    body_marker = "正文："
+    if body_marker in text:
+        text = text.split(body_marker, 1)[1]
+
+    metadata_prefixes = ("文章标题：", "标签：", "小节路径：", "正文：")
+    lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if any(stripped.startswith(prefix) for prefix in metadata_prefixes):
+            continue
+        lines.append(stripped)
+
+    return re.sub(r"\s+", " ", " ".join(lines)).strip()
+
+
+def _best_snippet_match_index(query: str, text: str) -> int | None:
+    normalized_query = _normalize_text(query)
+    if not normalized_query:
+        return None
+
+    lower_text = text.lower()
+    terms = [normalized_query]
+    terms.extend(
+        sorted(
+            [term for term in _query_terms(normalized_query) if term != normalized_query],
+            key=len,
+            reverse=True,
+        )
+    )
+
+    for term in terms:
+        index = lower_text.find(term)
+        if index >= 0:
+            return index
+
+    for gram in _ordered_char_ngrams(normalized_query, n=2):
+        index = lower_text.find(gram)
+        if index >= 0:
+            return index
+
+    return None
+
+
+def _ordered_char_ngrams(text: str, n: int) -> list[str]:
+    compact = re.sub(r"[\W_]+", "", text, flags=re.UNICODE)
+    if len(compact) < n:
+        return []
+    return [compact[index : index + n] for index in range(0, len(compact) - n + 1)]
+
+
+def _slice_snippet(text: str, match_index: int | None, max_length: int) -> str:
+    if len(text) <= max_length:
+        return text
+
+    if match_index is None:
+        start = 0
+    else:
+        start = max(match_index - max_length // 3, 0)
+        start = min(start, max(len(text) - max_length, 0))
+
+    end = min(start + max_length, len(text))
+    snippet = text[start:end].strip()
+    if start > 0:
+        snippet = "..." + snippet.lstrip()
+    if end < len(text):
+        snippet = snippet.rstrip() + "..."
+    return snippet

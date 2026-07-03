@@ -5,7 +5,27 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = PROJECT_ROOT / "src"
 sys.path.insert(0, str(SRC_DIR))
 
-from semantic_blog_search.searcher import _rerank_hybrid
+from semantic_blog_search.searcher import SearchService, _rerank_hybrid
+
+
+class FakeEmbedder:
+    def encode(self, texts):
+        return [[0.1, 0.2, 0.3] for _ in texts]
+
+
+class FakeStore:
+    def search_candidates(self, query_vector, limit):
+        return [
+            {
+                "title": "Segment Tree",
+                "url": "/posts/segment-tree",
+                "score": 0.8,
+                "snippet": "old snippet",
+                "source_file": "segment-tree.md",
+                "text": "文章标题：Segment Tree\n标签：data structure\n正文：body before pushdown and after.",
+                "tags": ["data structure"],
+            }
+        ]
 
 
 def test_hybrid_rerank_boosts_exact_keyword_match():
@@ -57,6 +77,66 @@ def test_hybrid_rerank_keeps_api_shape():
     results = _rerank_hybrid("按秩合并", candidates, {})
 
     assert set(results[0]) == {"title", "url", "score", "snippet", "source_file"}
+
+
+def test_hybrid_rerank_builds_query_aware_clean_snippet():
+    candidates = [
+        {
+            "title": "Segment Tree",
+            "url": "/posts/segment-tree",
+            "score": 0.8,
+            "snippet": "old snippet",
+            "source_file": "segment-tree.md",
+            "text": (
+                "文章标题：Segment Tree\n"
+                "标签：data structure\n"
+                "小节路径：Segment Tree > Lazy Tag\n"
+                "正文："
+                + "unrelated intro " * 20
+                + "query operations need pushdown before visiting children."
+            ),
+            "tags": ["data structure"],
+        }
+    ]
+
+    results = _rerank_hybrid("pushdown", candidates, {})
+    snippet = results[0]["snippet"]
+
+    assert "pushdown" in snippet
+    assert "文章标题：" not in snippet
+    assert "标签：" not in snippet
+    assert "小节路径：" not in snippet
+    assert "正文：" not in snippet
+
+
+def test_hybrid_rerank_snippet_falls_back_to_body_start_without_match():
+    candidates = [
+        {
+            "title": "Segment Tree",
+            "url": "/posts/segment-tree",
+            "score": 0.8,
+            "snippet": "old snippet",
+            "source_file": "segment-tree.md",
+            "text": "文章标题：Segment Tree\n标签：data structure\n正文：body starts here. more content.",
+            "tags": ["data structure"],
+        }
+    ]
+
+    results = _rerank_hybrid("missing term", candidates, {})
+
+    assert results[0]["snippet"].startswith("body starts here")
+
+
+def test_search_service_uses_query_aware_snippet_without_hybrid_search():
+    service = SearchService.__new__(SearchService)
+    service.config = {"search": {"hybrid_enabled": False, "top_k": 1}}
+    service.embedder = FakeEmbedder()
+    service.store = FakeStore()
+
+    results = service.search("pushdown")
+
+    assert "pushdown" in results[0]["snippet"]
+    assert "文章标题：" not in results[0]["snippet"]
 
 
 def test_hybrid_rerank_boosts_heading_path_match():

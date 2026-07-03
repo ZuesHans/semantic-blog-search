@@ -10,6 +10,7 @@ ExecStart=/opt/semantic-blog-search/.venv/bin/python scripts/server.py --config 
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
+# Environment=SEMANTIC_BLOG_SEARCH_API_TOKEN=replace-with-a-long-random-token
 
 [Install]
 WantedBy=multi-user.target

@@ -49,7 +49,7 @@ server:
   api_token: "replace-with-a-long-random-token"
 ```
 
-Keep `config.yaml` private. It is ignored by Git because it contains the API token and local paths.
+Keep `config.yaml` private. It is ignored by Git because it contains the API token and local paths. In production, you can also set `SEMANTIC_BLOG_SEARCH_API_TOKEN`; it takes precedence over `server.api_token`.
 
 Run the first index sync:
 
@@ -144,7 +144,7 @@ Configure Cloudflare Workers / Pages environment variables:
 
 ```txt
 SEARCH_API_URL=https://api.keronshans.top/search
-SEARCH_API_TOKEN=<same token as config.yaml>
+SEARCH_API_TOKEN=<same token as SEMANTIC_BLOG_SEARCH_API_TOKEN or config.yaml>
 ```
 
 The browser should call the Pages route:
